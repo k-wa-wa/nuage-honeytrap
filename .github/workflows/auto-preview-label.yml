@@ -1,7 +1,7 @@
 name: Auto Preview Label
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -13,6 +13,9 @@ concurrency:
 
 jobs:
   manage-preview-label:
+    # 外部フォークからの PR は書き込みトークンが付与されずラベル操作不可のためスキップする
+    # （外部フォーク PR に手動で preview ラベルを付与しても synchronize 時の自動剥奪は機能しない）
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Manage preview label based on actor trust
@@ -20,24 +23,41 @@ jobs:
         with:
           script: |
             const trustedUsers = ['k-wa-wa', 'bot-wa-wa'];
-            const prAuthor = context.payload.pull_request.user.login;
+            const renovateBot = 'renovate[bot]';
+            const allowedRenovateActors = [...trustedUsers, renovateBot];
+
+            const payloadPr = context.payload.pull_request;
+            const prAuthor = payloadPr.user.login;
             const eventActor = context.actor;
 
-            const isAuthorTrusted = trustedUsers.includes(prAuthor);
-            const isActorTrusted = trustedUsers.includes(eventActor);
-
             const { owner, repo } = context.repo;
-            const issue_number = context.payload.pull_request.number;
+            const issue_number = payloadPr.number;
 
-            if (isAuthorTrusted && isActorTrusted) {
+            const isSameRepoNonFork = (headRepo) =>
+              Boolean(headRepo && headRepo.full_name === `${owner}/${repo}` && !headRepo.fork);
+
+            // 信頼済みユーザーによる PR、または同一リポジトリ非フォークの renovate[bot] PR を許可する
+            const isTrustedUserPr = trustedUsers.includes(prAuthor) && trustedUsers.includes(eventActor);
+            const isTrustedRenovatePr =
+              isSameRepoNonFork(payloadPr.head.repo) &&
+              prAuthor === renovateBot &&
+              allowedRenovateActors.includes(eventActor);
+
+            if (isTrustedUserPr || isTrustedRenovatePr) {
               const { data: pr } = await github.rest.pulls.get({
                 owner,
                 repo,
                 pull_number: issue_number,
               });
 
-              if (pr.head.sha !== context.payload.pull_request.head.sha) {
-                console.log(`Skipping preview label addition: PR head has moved from ${context.payload.pull_request.head.sha} to ${pr.head.sha}.`);
+              if (pr.head.sha !== payloadPr.head.sha) {
+                console.log(`Skipping preview label addition: PR head has moved from ${payloadPr.head.sha} to ${pr.head.sha}.`);
+                return;
+              }
+
+              // API レスポンス側でも renovate[bot] PR が同一リポジトリ非フォークであることを再確認する
+              if (!isTrustedUserPr && !isSameRepoNonFork(pr.head.repo)) {
+                console.log(`Skipping preview label addition: PR head repo is not a non-fork branch of ${owner}/${repo}.`);
                 return;
               }
 
