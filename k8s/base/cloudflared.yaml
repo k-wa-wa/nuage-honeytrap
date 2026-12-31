@@ -37,6 +37,15 @@ spec:
         fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
+        # 非 root の Envoy が Tunnel の転送先と同じ 80 番で待ち受けるため (Pod の中だけに効く)
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "0"
+      # Tunnel の転送先を、同じ Pod の Envoy (envoy.yaml) に向ける
+      hostAliases:
+        - ip: 127.0.0.1
+          hostnames:
+            - nuage-honeytrap.nuage-honeytrap.svc.cluster.local
       containers:
         - name: cloudflared
           image: cloudflare/cloudflared:latest
@@ -87,9 +96,51 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+        - name: envoy
+          image: docker.io/envoyproxy/envoy:distroless-v1.40.2
+          imagePullPolicy: IfNotPresent
+          args:
+            - -c
+            - /etc/envoy/envoy.yaml
+          ports:
+            - name: envoy-health
+              containerPort: 8081
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: envoy-health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /live
+              port: envoy-health
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          volumeMounts:
+            - name: envoy-config
+              mountPath: /etc/envoy
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: envoy-config
+          configMap:
+            name: cloudflared-envoy
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

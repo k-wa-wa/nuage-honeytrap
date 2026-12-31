@@ -9,3 +9,8 @@ resources:
   - cloudflared.yaml
   - networkpolicy.yaml
   - decoy-certificate.yaml
+
+configMapGenerator:
+  - name: cloudflared-envoy
+    files:
+      - envoy.yaml

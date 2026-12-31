@@ -1,0 +1,109 @@
+# cloudflared と同じ Pod で動き、Tunnel から来た HTTP を行き先ごとに振り分ける。
+#
+# Tunnel の転送先 (http://nuage-honeytrap.nuage-honeytrap.svc.cluster.local:80) は Cloudflare 側の設定で、
+# 変えるには nuage-cluster の terraform/cloudflare の apply が要る。そこを変えずに 1 つのパスだけ
+# 別のアプリへ送るため、Pod の hostAliases でその名前を 127.0.0.1 に向けてここで受ける。
+#
+# 囮に届く要求と応答は変えない (ヘッダーの追加・パスの正規化・Server の書き換えをしない)。
+static_resources:
+  listeners:
+    - name: tunnel
+      address:
+        socket_address:
+          address: 127.0.0.1
+          port_value: 80
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: tunnel
+                server_header_transformation: PASS_THROUGH
+                generate_request_id: false
+                upgrade_configs:
+                  - upgrade_type: websocket
+                route_config:
+                  virtual_hosts:
+                    - name: tabi
+                      domains:
+                        - dev-portal.wpcapp.net
+                      routes:
+                        - match:
+                            path_separated_prefix: /tabi
+                          route:
+                            cluster: tabi
+                            # 画面の更新通知 (SSE) は開いたままになる
+                            timeout: 0s
+                        - match:
+                            prefix: /
+                          route:
+                            cluster: honeytrap
+                            timeout: 0s
+                    - name: honeytrap
+                      domains:
+                        - "*"
+                      routes:
+                        - match:
+                            prefix: /
+                          route:
+                            cluster: honeytrap
+                            timeout: 0s
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+                      suppress_envoy_headers: true
+    # kubelet のプローブ専用
+    - name: health
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 8081
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: health
+                route_config:
+                  virtual_hosts:
+                    - name: health
+                      domains:
+                        - "*"
+                      routes:
+                        - match:
+                            path: /live
+                          direct_response:
+                            status: 200
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  clusters:
+    - name: honeytrap
+      type: STRICT_DNS
+      dns_lookup_family: V4_ONLY
+      connect_timeout: 5s
+      load_assignment:
+        cluster_name: honeytrap
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      # nuage-honeytrap は hostAliases で自分自身を指すため、別名の Service を使う
+                      address: nuage-honeytrap-http.nuage-honeytrap.svc.cluster.local
+                      port_value: 80
+    - name: tabi
+      type: STRICT_DNS
+      dns_lookup_family: V4_ONLY
+      connect_timeout: 5s
+      load_assignment:
+        cluster_name: tabi
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: tabi.tabi.svc.cluster.local
+                      port_value: 80
