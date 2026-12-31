@@ -48,7 +48,7 @@ kubectl kustomize k8s/overlays/prod
   - `http/`: HTTP トラップサーバー（Apache/PHP 偽装、ステージングポータル HTML、robots.txt）
   - `postgres/`: PostgreSQL トラップサーバー（SSLRequest ハンドシェイク、StartupMessage パース、認証エラー切断）
 - `k8s/`: Kubernetes マニフェスト
-  - `base/`: Deployment、Service、Kustomization
+  - `base/`: Deployment、Service、Kustomization。`envoy.yaml` は Tunnel から来た HTTP の振り分け（`dev-portal.wpcapp.net/tabi` だけ別アプリへ送る）
   - `overlays/prod/`: 本番 overlay（Namespace: `nuage-honeytrap`）
 - `.github/workflows/`: CI およびコンテナビルドワークフロー
 
@@ -61,6 +61,7 @@ kubectl kustomize k8s/overlays/prod
    - Pod Security Admission (PSA) `restricted` 準拠を維持する。
    - コンテナ内ポートは非特権（2222, 8080, 5432）で待受し、Kubernetes Service で標準ポート（22, 80, 5432）にルーティングする。
    - `scratch` イメージをベースとし、コンテナ内に余分なツールやシェルを配置しない。
+   - 例外として、cloudflared の Pod の Envoy は Tunnel の転送先に合わせて 80 番で待ち受ける（`127.0.0.1` だけ。Pod の sysctl で非 root のまま許可する）。
 3. **機密情報のコミット禁止**:
    - API キー、パスワード、秘密鍵などの機密情報をコードやコミットに含めない。
 4. **GitOps 原則**:

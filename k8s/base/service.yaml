@@ -32,3 +32,26 @@ spec:
       protocol: TCP
       port: 5432
       targetPort: postgres
+---
+# cloudflared の Pod の Envoy が囮へつなぐための別名。
+# その Pod では hostAliases により nuage-honeytrap が自分自身を指すので、同じ名前を使えない
+apiVersion: v1
+kind: Service
+metadata:
+  name: nuage-honeytrap-http
+  labels:
+    app.kubernetes.io/name: nuage-honeytrap
+    app: nuage-honeytrap
+spec:
+  type: ClusterIP
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 10800
+  selector:
+    app: nuage-honeytrap
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http

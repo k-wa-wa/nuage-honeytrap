@@ -90,6 +90,15 @@ HTTP の攻撃ログには、アクセス先のドメインを正規化した値
 
 CT ログに載るとすぐにスキャナーが来るので、1 を先に反映する。
 
+## 相乗りしているアプリ
+
+`https://dev-portal.wpcapp.net/tabi` だけは囮ではなく、[tabi](https://github.com/k-wa-wa/tabi)（旅行サポートアプリ）の一般画面である。
+cloudflared と同じ Pod の Envoy（`k8s/base/envoy.yaml`）が振り分け、それ以外のパスとホスト名は従来どおり囮に届く。
+
+- Tunnel の転送先は Cloudflare 側の設定（nuage-cluster の `terraform/cloudflare`）のまま変えていない。Pod の `hostAliases` で `nuage-honeytrap` の名前を Envoy に向けて受けている。
+- `/tabi` への要求はハニーポットのログに残らない。
+- 囮の画面は tabi と同じオリジンになる。攻撃者の入力を、エスケープせずに画面へ出してはならない。
+
 ## アーキテクチャ
 
 ```
