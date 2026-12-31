@@ -46,6 +46,52 @@ spec:
         - ip: 127.0.0.1
           hostnames:
             - nuage-honeytrap.nuage-honeytrap.svc.cluster.local
+      # Envoy が受けられるようになってから Tunnel につなぐため、サイドカー (restartPolicy: Always の initContainer) にする
+      initContainers:
+        - name: envoy
+          image: docker.io/envoyproxy/envoy:distroless-v1.40.2
+          imagePullPolicy: IfNotPresent
+          restartPolicy: Always
+          args:
+            - -c
+            - /etc/envoy/envoy.yaml
+          ports:
+            - name: envoy-health
+              containerPort: 8081
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          startupProbe:
+            httpGet:
+              path: /live
+              port: envoy-health
+            periodSeconds: 1
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: envoy-health
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /live
+              port: envoy-health
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          volumeMounts:
+            - name: envoy-config
+              mountPath: /etc/envoy
+              readOnly: true
       containers:
         - name: cloudflared
           image: cloudflare/cloudflared:latest
@@ -96,45 +142,6 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-        - name: envoy
-          image: docker.io/envoyproxy/envoy:distroless-v1.40.2
-          imagePullPolicy: IfNotPresent
-          args:
-            - -c
-            - /etc/envoy/envoy.yaml
-          ports:
-            - name: envoy-health
-              containerPort: 8081
-              protocol: TCP
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-          livenessProbe:
-            httpGet:
-              path: /live
-              port: envoy-health
-            initialDelaySeconds: 5
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /live
-              port: envoy-health
-            initialDelaySeconds: 2
-            periodSeconds: 5
-          resources:
-            requests:
-              cpu: 10m
-              memory: 64Mi
-            limits:
-              cpu: 200m
-              memory: 256Mi
-          volumeMounts:
-            - name: envoy-config
-              mountPath: /etc/envoy
-              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}

@@ -23,6 +23,8 @@ static_resources:
                 upgrade_configs:
                   - upgrade_type: websocket
                 route_config:
+                  # Host に :443 が付いていても tabi に送る
+                  ignore_port_in_host_matching: true
                   virtual_hosts:
                     - name: tabi
                       domains:
